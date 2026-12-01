@@ -89,9 +89,10 @@ class FeatureEnricher:
     WINDOW = 7
     DRIFT_REFERENCE = 7  # runs used as the "normal" distribution for PSI
 
-    def __init__(self, history_path: str, window: int | None = None):
+    def __init__(self, history_path: str, window: int | None = None, run_date: str | None = None):
         self.history_path = Path(history_path)
         self.window = window or self.WINDOW
+        self.run_date = run_date
         self._history = self._load_history()
         self._pending = None  # the run we just computed, awaiting commit()
 
@@ -99,14 +100,16 @@ class FeatureEnricher:
     def _load_history(self) -> list[dict]:
         if self.history_path.is_file():
             try:
-                return json.loads(self.history_path.read_text())[-50:]
+                return json.loads(self.history_path.read_text())
             except (json.JSONDecodeError, OSError):
                 return []
         return []
 
     def _save_history(self):
         self.history_path.parent.mkdir(parents=True, exist_ok=True)
-        self.history_path.write_text(json.dumps(self._history[-50:], default=str))
+        temporary = self.history_path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(self._history, default=str))
+        temporary.replace(self.history_path)
 
     # ---- the computation ----
     def compute(
@@ -123,6 +126,10 @@ class FeatureEnricher:
     ) -> dict:
         """Return a flat dict of new feature columns for this run."""
         hist = self._history
+        if self.run_date is not None:
+            # Legacy entries have no verifiable date. Start a dated history.
+            hist = [entry for entry in hist if entry.get("run_date") and entry["run_date"] < self.run_date]
+            hist.sort(key=lambda entry: entry["run_date"])
         feats: dict[str, float] = {}
 
         # ---------- 1. API RESPONSE-TIME STATS (leads SLA breach) ----------
@@ -228,6 +235,12 @@ class FeatureEnricher:
     def commit(self):
         """Persist the last computed run into the rolling history."""
         if self._pending is not None:
+            if self.run_date is not None:
+                self._pending["run_date"] = self.run_date
+                self._history = [entry for entry in self._history
+                                 if entry.get("run_date") and entry["run_date"] != self.run_date]
+            else:
+                self._history = self._history[-49:]
             self._history.append(self._pending)
             self._save_history()
             self._pending = None
