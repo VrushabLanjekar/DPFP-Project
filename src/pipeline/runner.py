@@ -1,11 +1,12 @@
 
 """API-only pipeline runner with duplicate-date protection and observability logging."""
 
+import csv
 import json
 import sqlite3
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -101,6 +102,22 @@ def append_csv_log(directory: str, record: dict):
         csv_record[field] = json.dumps(
             csv_record.get(field, []), ensure_ascii=False
         )
+
+    if file_path.exists():
+        with file_path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            if reader.fieldnames != COLUMNS:
+                if set(reader.fieldnames or []) - set(COLUMNS):
+                    raise ValueError("Unexpected run log columns; migration would lose data")
+                migrated = file_path.with_suffix(".csv.tmp")
+                with migrated.open("w", newline="", encoding="utf-8") as target:
+                    writer = csv.DictWriter(target, fieldnames=COLUMNS)
+                    writer.writeheader()
+                    writer.writerows(reader)
+            else:
+                migrated = None
+        if migrated is not None:
+            migrated.replace(file_path)
 
     pd.DataFrame(
         [{column: csv_record.get(column) for column in COLUMNS}]
@@ -280,6 +297,7 @@ def run_pipeline(
 
     # Wall-clock marker — used ONLY to measure real processing duration
     # (for SLA-breach detection), never written to the log timeline.
+    execution_started_at = datetime.now(timezone.utc).isoformat()
     wall_start = time.perf_counter()
 
     # Timeline marker — the logged start_time is pinned to the run's own
@@ -451,6 +469,7 @@ def run_pipeline(
             failure_type = f"{failed_stage}_EXCEPTION"
 
     # Real processing time (wall clock) — this drives SLA-breach detection.
+    outcome_observed_at = datetime.now(timezone.utc).isoformat()
     duration = round(time.perf_counter() - wall_start, 3)
     # Logged end_time stays on the run_date timeline (start + real duration).
     end = start + pd.Timedelta(seconds=duration)
@@ -478,7 +497,7 @@ def run_pipeline(
         "history_path",
         str(Path(config["logging"]["directory"]) / "feature_history.json"),
     )
-    enricher = FeatureEnricher(history_path=history_path)
+    enricher = FeatureEnricher(history_path=history_path, run_date=date_text)
 
     # Pollutant columns as they appear in the validated/normalized day_frame
     # (display names, matching config quality_bounds keys).
@@ -509,6 +528,8 @@ def run_pipeline(
 
     record = {
         "run_id": run_id,
+        "execution_started_at": execution_started_at,
+        "outcome_observed_at": outcome_observed_at,
         "run_date": date_text,
         "start_time": start.isoformat(),
         "end_time": end.isoformat(),

@@ -53,6 +53,8 @@ COLUMNS = [
     "duration_vs_baseline",
     # count of hazard-threshold crossings (real high pollution) = warning signal
     "hazard_exceed_count",
+    "execution_started_at",
+    "outcome_observed_at",
 ]
 
 # The 17 leading-indicator feature columns, added by the FeatureEnricher.
@@ -118,6 +120,8 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
 
 # New columns that must also be added to an existing database.
 MIGRATION_COLUMNS = {
+    "execution_started_at": "TEXT",
+    "outcome_observed_at": "TEXT",
     "core_missing_value_rate_percent": "REAL",
     "unavailable_columns": "TEXT",
     "all_missing_core_columns": "TEXT",
@@ -179,6 +183,7 @@ def initialize_database(db_path: str) -> None:
 
 def insert_pipeline_run(db_path: str, record: dict) -> None:
     """Insert one execution record without overwriting previous runs."""
+    record = {"execution_started_at": None, "outcome_observed_at": None, **record}
     missing = set(COLUMNS) - set(record)
     extra = set(record) - set(COLUMNS)
 
