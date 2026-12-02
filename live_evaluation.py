@@ -5,7 +5,8 @@ from datetime import date, datetime, timedelta
 
 FIELDS = ["pipeline", "made_from", "for_date", "risk", "alert", "logged_at",
           "source_observed_at", "target_started_at", "target_observed_at",
-          "hours_before_start", "status", "dq_failure", "classification"]
+          "hours_before_start", "status", "dq_failure", "classification",
+          "pm25_status", "pm25_jump", "pm25_cutoff", "pm25_alert", "pm25_classification"]
 
 
 def instant(value):
@@ -52,8 +53,10 @@ def audit(row, runs):
     if alert not in ("0", "1"):
         return "invalid_alert"
     row["dq_failure"] = actual
-    row["classification"] = {("1", 1): "TP", ("1", 0): "FP",
-                             ("0", 1): "FN", ("0", 0): "TN"}[alert, actual]
+    labels = {("1", 1): "TP", ("1", 0): "FP", ("0", 1): "FN", ("0", 0): "TN"}
+    row["classification"] = labels[alert, actual]
+    if row.get("pm25_status") == "issued" and row.get("pm25_alert") in ("0", "1"):
+        row["pm25_classification"] = labels[row["pm25_alert"], actual]
     return "scored"
 
 
@@ -81,6 +84,8 @@ def write_evaluation(root, pipelines):
         writer.writeheader()
         for forecast in forecasts:
             row = {k: forecast[k] for k in FIELDS[:6]}
+            for field in ("pm25_status", "pm25_jump", "pm25_cutoff", "pm25_alert"):
+                row[field] = forecast.get(field, "")
             key = row["pipeline"], row["for_date"]
             if keys[key] > 1:
                 status = "duplicate_forecast"
