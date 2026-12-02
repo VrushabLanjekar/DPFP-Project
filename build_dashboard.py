@@ -249,7 +249,9 @@ def log_forecasts(pipes, threshold, horizons):
     return len(new)
 
 
-LUCKNOW = {"id": "lucknow", "table": "logs/lucknow_runs"}
+LUCKNOW = {"id": "lucknow", "name": "air_quality_lucknow", "table": "logs/lucknow_runs",
+           "source": "Open-Meteo air-quality API, Lucknow", "owner": "DPFP research",
+           "config": "config/config_lucknow.yaml"}
 LUCKNOW_THRESHOLD = 0.1163220089075838
 
 
@@ -270,6 +272,23 @@ def log_lucknow():
     risk = float(art["model"].predict_proba(inputs)[0, 1])
     day = {"d": days.iloc[-1]["run_date"].date().isoformat(), "p": risk}
     return log_forecasts([{**LUCKNOW, "days": [day]}], LUCKNOW_THRESHOLD, ())
+
+
+def lucknow_dashboard():
+    """Publish only as-issued risks for the transfer study, on their own dates."""
+    pipe = {**LUCKNOW, "real": True, "lowconf": True, "n_total": 0, "dq_failures": 0,
+            "fail_total": 0, "fail_before": 0, "norm": [[None, None]] * 4, "days": [],
+            "threshold": LUCKNOW_THRESHOLD}
+    path = HERE / LUCKNOW["table"] / "pipeline_runs.csv"
+    if not path.exists() or pd.read_csv(path, nrows=1).empty:
+        return pipe
+    art = joblib.load(HERE / "research/frozen/delhi.joblib")
+    pipe.update(build_pipeline(LUCKNOW, art["model"], art["features"], art["medians"], {}))
+    log = pd.read_csv(HERE / "outputs/forecast_log.csv")
+    issued = log.loc[log.pipeline.eq("lucknow") & log.days_ahead.eq(1)].set_index("made_from")
+    pipe["days"] = [{**day, "p": float(issued.at[day["d"], "risk"]), "logged": True}
+                    for day in pipe["days"] if day["d"] in issued.index]
+    return pipe
 
 
 def main():
@@ -307,7 +326,7 @@ def main():
         "required_columns": REQUIRED_COLUMNS,
         "horizon_scores": horizon_scores,
         "performance": json.loads(perf.to_json(orient="records")),
-        "pipelines": pipes,
+        "pipelines": [*pipes, lucknow_dashboard()],
     }
     OUT.mkdir(exist_ok=True)
     # Nothing new since the last build (e.g. the 11:00 backup run after a good 08:00 run)?
