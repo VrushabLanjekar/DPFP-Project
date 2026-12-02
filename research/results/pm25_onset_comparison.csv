@@ -1,0 +1,7 @@
+split,method,cutoff,eligible,paired,new_failures,alerts,caught,false_alerts
+validation,forest_alert,0.1837066137973082,358,358,23,13,1,12
+validation,jump_alert,44.1,358,358,23,13,3,10
+test,forest_alert,0.1837066137973082,346,346,30,7,1,6
+test,jump_alert,44.1,346,346,30,20,2,18
+later,forest_alert,0.1837066137973082,17,17,5,2,1,1
+later,jump_alert,44.1,17,17,5,4,2,2
