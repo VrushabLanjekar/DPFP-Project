@@ -1,4 +1,6 @@
-"""Usage: python rerun.py /path/to/DPFP_PROJECT /path/to/results"""
+"""Usage: python research/chronological_validation.py PROJECT RESULTS [YYYY-MM-DD]
+Optional end date scores later days using the original training and validation windows.
+"""
 import sys
 from pathlib import Path
 import numpy as np
@@ -7,14 +9,15 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score
 
-root, out = map(Path, sys.argv[1:])
+root, out = map(Path, sys.argv[1:3])
+through = sys.argv[3] if len(sys.argv) > 3 else "2026-11-08"
 out.mkdir(exist_ok=True, parents=True)
 sys.path.insert(0,str(root.resolve()))
 from src.observability.feature_enrichment import _psi
 pollutants=['PM2.5','PM10','NO2','SO2','CO','OZONE']
-d=pd.read_csv(root/'logs/delhi_runs/pipeline_runs.csv').sort_values(['run_date','start_time']).drop_duplicates('run_date',keep='last').query('run_date <= "2026-11-08"').reset_index(drop=True)
+d=pd.read_csv(root/'logs/delhi_runs/pipeline_runs.csv').sort_values(['run_date','start_time']).drop_duplicates('run_date',keep='last').query('run_date <= @through').reset_index(drop=True)
 date=pd.to_datetime(d.run_date)
-assert len(d)==1557 and date.diff().dropna().eq(pd.Timedelta(days=1)).all()
+assert len(d)>=1557 and d.run_date.iloc[1556]=="2026-11-08" and date.diff().dropna().eq(pd.Timedelta(days=1)).all()
 d['dq_fail_today']=d.failure_type.eq('DATA_QUALITY_FAILURE').astype(int)
 d['sla_fail_today']=d.failure_type.eq('API_SLA_BREACH').astype(int)
 fail=d.overall_status.eq('FAIL')
@@ -57,7 +60,7 @@ slices=[slice(0,778),slice(778,1167),slice(1167,1556)]
 train,val,test=slices
 persistence=d.dq_fail_today.iloc[:-1].to_numpy()
 budget=int(persistence[val].sum())
-pred=pd.DataFrame({'feature_date':d.run_date[:-1],'target_date':d.run_date.shift(-1)[:-1],'outcome':y,'split':np.repeat(['train','validation','test'],[778,389,389]),'persistence':persistence})
+pred=pd.DataFrame({'feature_date':d.run_date[:-1],'target_date':d.run_date.shift(-1)[:-1],'outcome':y,'split':np.repeat(['train','validation','test','later'],[778,389,389,len(y)-1556]),'persistence':persistence})
 summary=[]
 def record(name,score,threshold):
     alerts=score>=threshold
