@@ -218,7 +218,7 @@ svg text{fill:var(--muted);font-family:var(--mono);font-size:11px}
 
 <script>
 const D = __DATA__;
-const TH = D.threshold, PIPES = D.pipelines, N = PIPES[0].days.length;
+const TH = D.threshold, PIPES = D.pipelines.filter(p=>p.id!=="lucknow"), N = PIPES[0].days.length;
 const DATES = PIPES[0].days.map(d=>d.d);
 let at = N-1, view = "fleet", sel = null, timer = null;
 const $ = s => document.querySelector(s);
@@ -286,9 +286,9 @@ function renderFleet(){
       failed.length ? `Start with ${top.P.name}: ${likely(top.P).toLowerCase()} in the latest run.${alert.length?` Highest risk next: ${alert[0].P.name} (${pc(alert[0].d.p)}%).`:""}`
                     : `Highest risk: ${top.P.name} (${pc(top.d.p)}%), likely ${likely(top.P).toLowerCase()}${(top.d.why||[])[0]?`, mainly: ${top.d.why[0].toLowerCase()}`:""}.`);
   } else if(watch.length) setSummary("f","warn",`No alerts. ${watch.length} pipeline${watch.length>1?"s":""} to keep an eye on.`,`${watch.map(r=>r.P.name).join(", ")} ${watch.length>1?"are":"is"} close to the alert level.`);
-  else setSummary("f","ok","All pipelines healthy. No action needed.","Every latest run passed and every forecast is below the alert level.");
+  else setSummary("f","ok","No alerts in the daily model group.","Delhi and Pune passed and their forecasts are below the alert level.");
   const healthy = rows.filter(r=>r.st.k==="ok").length;
-  $("#f-kpis").innerHTML = [[total,"pipelines watched",""],[failed.length,"failed in latest run",failed.length?"bad":""],[alert.length,"may fail next run",alert.length?"bad":""],[healthy,"healthy","ok"]]
+  $("#f-kpis").innerHTML = [[D.pipelines.length,"pipelines watched",""],[failed.length,"failed in latest run",failed.length?"bad":""],[alert.length,"may fail next run",alert.length?"bad":""],[healthy,"healthy","ok"]]
     .map(([b,t,k])=>`<div class="panel kpi ${k}"><b>${b}</b><span>${t}</span></div>`).join("");
   $("#f-rows").innerHTML = rows.map(({P,st,d})=>{
     const col = st.k==="ok"?"var(--ok)":st.k==="warn"?"var(--warn)":"var(--bad)";
@@ -304,6 +304,13 @@ function renderFleet(){
       <td><span class="dots">${dots}</span></td>
       <td class="psrc">${esc(P.owner)}</td></tr>`;
   }).join("");
+  const city = D.pipelines.find(p=>p.id==="lucknow");
+  if(city){
+    const day = city.days.find(d=>d.d===DATES[at]);
+    const status = day ? (day.s==="F" ? "Latest run failed" : day.p>=city.threshold ? "Forecast alert" : "Below alert level") :
+      city.days.length ? "No forecast for this date" : "Awaiting first forecast";
+    $("#f-rows").insertAdjacentHTML("beforeend", `<tr><td><div class="pname">${esc(city.name)}</div><div class="psrc">${esc(city.source)}</div></td><td>${status}</td><td>${day ? pc(day.p)+"%" : "—"}</td><td colspan="4">Fixed Delhi model · next run only</td><td>${esc(city.owner)}</td></tr>`);
+  }
   $("#f-foot").innerHTML = `Forecasts come from the DPFP model (Random Forest, retrained every Sunday; last trained ${esc(D.model_trained)}). Alert level ${pc(TH)}% was chosen on validation data. Page built ${esc(D.built_at.replace("T"," "))} IST. Forecasts are saved as they are made in <span class="num">outputs/forecast_log.csv</span>; older days on the charts are scored by the current model. Click any row to open it.`;
 }
 
