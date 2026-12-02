@@ -27,6 +27,7 @@ import pandas as pd
 import yaml
 
 import horizon_models
+from live_evaluation import write_evaluation
 from retrain_weekly import _parse_run_dates
 
 HERE = Path(__file__).resolve().parent
@@ -241,6 +242,7 @@ def main():
 
     pipes = [build_pipeline(p, model, cols, med, outlook) for p in PIPELINES]
     added = log_forecasts(pipes, threshold, outlook)
+    write_evaluation(HERE, PIPELINES)
 
     # Align every pipeline to the same dates (the dashboard replays them together).
     common = sorted(set.intersection(*[{x["d"] for x in p["days"]} for p in pipes]))
