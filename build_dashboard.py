@@ -249,6 +249,29 @@ def log_forecasts(pipes, threshold, horizons):
     return len(new)
 
 
+LUCKNOW = {"id": "lucknow", "table": "logs/lucknow_runs"}
+LUCKNOW_THRESHOLD = 0.1163220089075838
+
+
+def log_lucknow():
+    """Issue the fixed Delhi model's next-run prediction on the newest Lucknow day."""
+    path = HERE / LUCKNOW["table"] / "pipeline_runs.csv"
+    if not path.exists():
+        return 0
+    raw = pd.read_csv(path)
+    if raw.empty:
+        return 0
+    days, matrix = features(raw)
+    available = pd.to_datetime(days.iloc[-1].get("outcome_observed_at"), utc=True, errors="coerce")
+    if pd.isna(available) or available > pd.Timestamp.now(tz="UTC"):
+        return 0
+    art = joblib.load(HERE / "research/frozen/delhi.joblib")
+    inputs = matrix.loc[matrix.index[-1:], art["features"]].fillna(pd.Series(art["medians"]))
+    risk = float(art["model"].predict_proba(inputs)[0, 1])
+    day = {"d": days.iloc[-1]["run_date"].date().isoformat(), "p": risk}
+    return log_forecasts([{**LUCKNOW, "days": [day]}], LUCKNOW_THRESHOLD, ())
+
+
 def main():
     art = joblib.load(HERE / "outputs" / "dpfp_model.joblib")
     model, cols, med = art["model"], art["features"], art["medians"]
@@ -264,7 +287,11 @@ def main():
 
     pipes = [build_pipeline(p, model, cols, med, outlook) for p in PIPELINES]
     added = log_forecasts(pipes, threshold, outlook)
-    write_evaluation(HERE, PIPELINES)
+    added += log_lucknow()
+    audit_pipelines = list(PIPELINES)
+    if (HERE / LUCKNOW["table"] / "pipeline_runs.csv").exists():
+        audit_pipelines.append(LUCKNOW)
+    write_evaluation(HERE, audit_pipelines)
 
     # Align every pipeline to the same dates (the dashboard replays them together).
     common = sorted(set.intersection(*[{x["d"] for x in p["days"]} for p in pipes]))
