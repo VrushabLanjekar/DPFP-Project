@@ -27,6 +27,7 @@ import pandas as pd
 import yaml
 
 import horizon_models
+from research.pm25_onsets import largest_jump
 from live_evaluation import write_evaluation
 from retrain_weekly import _parse_run_dates
 
@@ -181,6 +182,7 @@ def build_pipeline(p, model, cols, med, outlook):
         "real": True,
         "lowconf": dq_failures < MIN_FAILURES_CONFIDENT,
         "dq_failures": dq_failures,
+        "latest_dq_failure": bool(d["dq_fail"].iloc[-1]),
         "n_total": int(len(d)),
         "fail_total": int((status == "F").sum()),
         "fail_before": int((status[:off] == "F").sum()),
@@ -189,16 +191,32 @@ def build_pipeline(p, model, cols, med, outlook):
     }
 
 
+def pm25_forecast(root, day, dq_failure):
+    """Freeze the research rule at issuance, including reasons for abstaining."""
+    cutoff = 44.1
+    if dq_failure:
+        return {"pm25_status": "preceding_dq_failure"}
+    try:
+        jump = largest_jump(root, day)
+    except (ValueError, OSError) as exc:
+        print(f"Delhi PM2.5 comparison unavailable for {day}: {exc}")
+        return {"pm25_status": "invalid_hourly_data"}
+    if pd.isna(jump):
+        return {"pm25_status": "missing_hourly_data"}
+    return {"pm25_status": "issued", "pm25_jump": jump,
+            "pm25_cutoff": cutoff, "pm25_alert": "1" if jump >= cutoff else "0"}
+
+
 def log_forecasts(pipes, threshold, horizons):
     """Keep every forecast exactly as made: one row per pipeline, data day and days-ahead.
     days_ahead 1 = next run (alerts use this one); 2 and 3 = outlook."""
     path = HERE / "outputs" / "forecast_log.csv"
     cols = ["made_from", "days_ahead", "for_date", "pipeline", "risk", "alert", "logged_at"]
-    log = pd.read_csv(path) if path.is_file() else pd.DataFrame(columns=cols)
+    cols += ["pm25_status", "pm25_jump", "pm25_cutoff", "pm25_alert"]
+    log = pd.read_csv(path, dtype=str, keep_default_na=False) if path.is_file() else pd.DataFrame(columns=cols)
     if "days_ahead" not in log.columns:
         log["days_ahead"] = 1  # rows written before the outlook existed
-    log["days_ahead"] = log["days_ahead"].fillna(1).astype(int)
-    now = dt.datetime.now(IST).isoformat(timespec="seconds")
+    log["days_ahead"] = log["days_ahead"].replace("", "1").fillna(1).astype(int)
     new = []
     for p in pipes:
         last = p["days"][-1]
@@ -208,7 +226,11 @@ def log_forecasts(pipes, threshold, horizons):
             if done or last.get(key) is None:
                 continue  # already logged; never overwrite a forecast
             for_date = (dt.date.fromisoformat(last["d"]) + dt.timedelta(days=h)).isoformat()
-            new.append({"made_from": last["d"], "days_ahead": h, "for_date": for_date, "pipeline": p["id"],
+            comparison = {}
+            if p["id"] == "delhi" and h == 1:
+                comparison = pm25_forecast(HERE, last["d"], p["latest_dq_failure"])
+            now = dt.datetime.now(IST).isoformat(timespec="microseconds")
+            new.append({**comparison, "made_from": last["d"], "days_ahead": h, "for_date": for_date, "pipeline": p["id"],
                         "risk": last[key], "alert": int(h == 1 and last[key] >= threshold), "logged_at": now})
     if new:
         log = pd.concat([log, pd.DataFrame(new)], ignore_index=True)[cols]
