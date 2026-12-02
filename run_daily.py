@@ -39,6 +39,7 @@ sys.path.insert(0, str(HERE))
 CITY_CONFIGS = [
     ("Pune",  "config/config.yaml"),
     ("Delhi", "config/config_delhi.yaml"),
+    ("Lucknow", "config/config_lucknow.yaml"),
 ]
 
 
