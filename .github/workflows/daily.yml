@@ -55,6 +55,13 @@ jobs:
         continue-on-error: true
         run: python build_dashboard.py
 
+      # Research: log the frozen corrected forest (no PSI, threshold ~0.136236) for every city.
+      # It never retrains, never overwrites a row, and never blocks saving the data.
+      - name: Log corrected-forest forecasts (research)
+        if: always()
+        continue-on-error: true
+        run: python research/corrected_forest.py log
+
       # Runs even if the retrain step failed, so the fetched data is never lost.
       - name: Save new data to the repo
         if: always()
