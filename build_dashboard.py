@@ -19,6 +19,7 @@ have the same columns as logs/*/pipeline_runs.csv (see REQUIRED_COLUMNS).
 """
 import datetime as dt
 import json
+import os
 from pathlib import Path
 
 import joblib
@@ -213,7 +214,11 @@ def log_forecasts(pipes, threshold, horizons):
     path = HERE / "outputs" / "forecast_log.csv"
     cols = ["made_from", "days_ahead", "for_date", "pipeline", "risk", "alert", "logged_at"]
     cols += ["pm25_status", "pm25_jump", "pm25_cutoff", "pm25_alert"]
+    cols += ["run_event", "run_id"]  # how this forecast was issued (schedule, workflow_dispatch, local)
     log = pd.read_csv(path, dtype=str, keep_default_na=False) if path.is_file() else pd.DataFrame(columns=cols)
+    for c in ("run_event", "run_id"):
+        if c not in log.columns:
+            log[c] = ""  # rows written before these fields existed
     if "days_ahead" not in log.columns:
         log["days_ahead"] = 1  # rows written before the outlook existed
     log["days_ahead"] = log["days_ahead"].replace("", "1").fillna(1).astype(int)
@@ -231,7 +236,9 @@ def log_forecasts(pipes, threshold, horizons):
                 comparison = pm25_forecast(HERE, last["d"], p["latest_dq_failure"])
             now = dt.datetime.now(IST).isoformat(timespec="microseconds")
             new.append({**comparison, "made_from": last["d"], "days_ahead": h, "for_date": for_date, "pipeline": p["id"],
-                        "risk": last[key], "alert": int(h == 1 and last[key] >= threshold), "logged_at": now})
+                        "risk": last[key], "alert": int(h == 1 and last[key] >= threshold), "logged_at": now,
+                        "run_event": os.environ.get("GITHUB_EVENT_NAME", "local"),
+                        "run_id": os.environ.get("GITHUB_RUN_ID", "")})
     if new:
         log = pd.concat([log, pd.DataFrame(new)], ignore_index=True)[cols]
         log.to_csv(path, index=False)
